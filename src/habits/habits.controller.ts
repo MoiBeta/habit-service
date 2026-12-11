@@ -59,7 +59,8 @@ export class HabitsController {
   ) {
     const userId = req.user.id;
     const parsedDate = query.date ? new Date(query.date) : undefined;
-    return this.habitsService.toggleHabit(userId, habitId, parsedDate);
+    const today = query.today ? new Date(query.today) : undefined;
+    return this.habitsService.toggleHabit(userId, habitId, parsedDate, today);
   }
 
   @Post(':habitId/subtasks/sync')
@@ -72,7 +73,14 @@ export class HabitsController {
   ) {
     const userId = req.user.id;
     const parsedDate = query.date ? new Date(query.date) : undefined;
-    return this.habitsService.syncSubtasks(userId, habitId, dto, parsedDate);
+    const today = query.today ? new Date(query.today) : undefined;
+    return this.habitsService.syncSubtasks(
+      userId,
+      habitId,
+      dto,
+      parsedDate,
+      today,
+    );
   }
 
   @Patch(':id')

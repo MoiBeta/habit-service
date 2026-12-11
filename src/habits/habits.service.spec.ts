@@ -158,7 +158,7 @@ describe('HabitsService', () => {
       await service.toggleHabit('user-1', 'once-1', day('2026-11-11'));
 
       const data = (prisma.habitEntry.update.mock.calls[0][0] as any).data;
-      expect(data).toEqual({ completed: false, completedAt: null });
+      expect(data).toEqual({ completed: false, completedAt: null, completedOn: null });
     });
 
     it('completing a task without an entry creates it on that day', async () => {
@@ -168,6 +168,106 @@ describe('HabitsService', () => {
 
       expect((prisma.habitEntry.upsert.mock.calls[0][0] as any).create).toEqual(
         expect.objectContaining({ date: day('2026-11-12'), completed: true }),
+      );
+    });
+  });
+
+  describe('WEEKLY habits', () => {
+    const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+    // Starts on Tuesday Dec 1: periods run from Tuesday to Monday.
+    const habit = {
+      id: 'weekly-1',
+      userId: 'user-1',
+      name: 'Lavar el carro',
+      frequency: 'WEEKLY',
+      priority: 100,
+      createdAt: day('2026-12-01'),
+      subTasks: [],
+      reminders: [],
+    };
+
+    function setup(entries: any[]) {
+      const prisma = {
+        habit: {
+          findMany: jest.fn().mockResolvedValue([habit] as never),
+          findFirst: jest.fn().mockResolvedValue(habit as never),
+          findUnique: jest.fn().mockResolvedValue(habit as never),
+        },
+        habitEntry: {
+          findMany: jest.fn((args: any) =>
+            Promise.resolve(
+              entries.filter((e) =>
+                args.where.OR.some(
+                  (f: any) => f.date instanceof Date && f.date.getTime() === e.date.getTime(),
+                ),
+              ),
+            ),
+          ),
+          findUnique: jest.fn((args: any) =>
+            Promise.resolve(
+              entries.find(
+                (e) => e.date.getTime() === args.where.habitId_date.date.getTime(),
+              ) ?? null,
+            ),
+          ),
+          update: jest.fn((args: any) =>
+            Promise.resolve({ ...entries[0], ...args.data, subTasks: [] }),
+          ),
+          upsert: jest.fn((args: any) =>
+            Promise.resolve({ id: 'new', ...args.create, subTasks: [] }),
+          ),
+        },
+      };
+      return { prisma, service: new HabitsService(prisma as any, {} as any) };
+    }
+
+    it('a pending habit is shown every day of its week', async () => {
+      const { service } = setup([]);
+      for (const date of ['2026-12-08', '2026-12-11', '2026-12-14']) {
+        const tasks = await service.getHabits('user-1', day(date), day('2026-12-11'));
+        expect(tasks.map((t) => [t.id, t.expired])).toEqual([['weekly-1', false]]);
+        expect(tasks[0].startDate).toEqual(day('2026-12-08'));
+      }
+    });
+
+    it('is not shown after the day it was completed', async () => {
+      const { service } = setup([
+        {
+          id: 'e1',
+          habitId: 'weekly-1',
+          date: day('2026-12-08'),
+          completed: true,
+          completedOn: day('2026-12-09'),
+          subTasks: [],
+        },
+      ]);
+      const ids = async (date: string) =>
+        (await service.getHabits('user-1', day(date), day('2026-12-11'))).map((t) => t.id);
+
+      expect(await ids('2026-12-09')).toEqual(['weekly-1']);
+      expect(await ids('2026-12-11')).toEqual([]);
+    });
+
+    it('a past week left undone is shown as expired', async () => {
+      const { service } = setup([]);
+      const [task] = await service.getHabits('user-1', day('2026-12-05'), day('2026-12-11'));
+      expect(task.expired).toBe(true);
+      expect(task.completed).toBe(false);
+    });
+
+    it('an expired week can no longer be completed', async () => {
+      const { service, prisma } = setup([]);
+      await expect(
+        service.toggleHabit('user-1', 'weekly-1', day('2026-12-05'), day('2026-12-11')),
+      ).rejects.toThrow('period has ended');
+      expect(prisma.habitEntry.upsert).not.toHaveBeenCalled();
+    });
+
+    it('completing it stores the day it was completed on', async () => {
+      const { service, prisma } = setup([]);
+      await service.toggleHabit('user-1', 'weekly-1', day('2026-12-10'), day('2026-12-11'));
+      expect((prisma.habitEntry.upsert.mock.calls[0][0] as any).create).toEqual(
+        expect.objectContaining({ date: day('2026-12-08'), completedOn: day('2026-12-10') }),
       );
     });
   });

@@ -277,13 +277,11 @@ describe('NotificationSchedulerService', () => {
 
   describe('Frequency filtering', () => {
     /**
-     * A WEEKLY habit created on a Monday should fire ONLY on Mondays.
-     * We simulate "today is Tuesday" → the reminder should be suppressed.
+     * A WEEKLY habit created on a Monday runs from Monday to Sunday: while it
+     * is pending it is reminded every day of that week, not only on Mondays.
      */
-    it('should NOT send notification for a WEEKLY habit on a non-matching weekday', async () => {
-      // Monday 2024-01-15
+    it('reminds a pending WEEKLY habit on the other days of its week', async () => {
       const createdAt = utcDay('2024-01-15'); // Monday
-      // Today is Tuesday 2024-01-16 — NOT the habit's weekday
       jest
         .useFakeTimers()
         .setSystemTime(new Date('2024-01-16T14:30:00Z')); // Tuesday
@@ -293,11 +291,28 @@ describe('NotificationSchedulerService', () => {
         createdAt,
       });
       prisma.reminder.findMany.mockResolvedValue([reminder] as never);
+      prisma.habitEntry.findMany.mockResolvedValue([] as never);
+      devicesService.getTokensByUserId.mockResolvedValue([
+        { id: 'dt-1', token: 'token-weekly', userId: 'user-1', platform: 'android' },
+      ] as never);
+      firebaseService.sendToDevice.mockResolvedValue({ success: true } as never);
 
       await service.handleDueReminders();
 
-      expect(prisma.habitEntry.findMany).not.toHaveBeenCalled();
-      expect(firebaseService.sendToDevice).not.toHaveBeenCalled();
+      // Completion is checked on the entry of the week, dated on its Monday.
+      expect(prisma.habitEntry.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [
+              expect.objectContaining({
+                habitId: 'habit-1',
+                date: utcDay('2024-01-15'),
+              }),
+            ],
+          },
+        }),
+      );
+      expect(firebaseService.sendToDevice).toHaveBeenCalledTimes(1);
 
       jest.useRealTimers();
     });
@@ -336,19 +351,31 @@ describe('NotificationSchedulerService', () => {
     });
 
     /**
-     * A MONTHLY habit created on the 15th should only fire on the 15th of each month.
+     * A MONTHLY habit created on the 15th runs from the 15th to the 14th: while
+     * it is pending it is reminded every day of that period.
      */
-    it('should NOT send notification for a MONTHLY habit on a non-matching day-of-month', async () => {
+    it('reminds a pending MONTHLY habit on the other days of its month', async () => {
       const createdAt = utcDay('2024-01-15'); // created on the 15th
-      // Today is the 16th
       jest.useFakeTimers().setSystemTime(new Date('2024-02-16T08:00:00Z'));
 
       const reminder = makeReminder({ frequency: 'MONTHLY', createdAt });
       prisma.reminder.findMany.mockResolvedValue([reminder] as never);
+      prisma.habitEntry.findMany.mockResolvedValue([] as never);
+      devicesService.getTokensByUserId.mockResolvedValue([
+        { id: 'dt-1', token: 'token-monthly', userId: 'user-1', platform: 'android' },
+      ] as never);
+      firebaseService.sendToDevice.mockResolvedValue({ success: true } as never);
 
       await service.handleDueReminders();
 
-      expect(firebaseService.sendToDevice).not.toHaveBeenCalled();
+      expect(prisma.habitEntry.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [expect.objectContaining({ date: utcDay('2024-02-15') })],
+          },
+        }),
+      );
+      expect(firebaseService.sendToDevice).toHaveBeenCalledTimes(1);
       jest.useRealTimers();
     });
 
@@ -372,28 +399,24 @@ describe('NotificationSchedulerService', () => {
     });
 
     /**
-     * Mixed: one DAILY (always due) and one WEEKLY (not due today) at the same minute.
-     * Only the DAILY should fire.
+     * A WEEKLY habit that starts on a later day is not reminded before it.
      */
-    it('should send notification only to DAILY habit when WEEKLY is not due today', async () => {
-      // Monday
-      const weeklyCreatedAt = utcDay('2024-01-15'); // Monday
-      // Today is Tuesday — WEEKLY is NOT due; DAILY is always due
-      jest.useFakeTimers().setSystemTime(new Date('2024-01-16T14:30:00Z'));
+    it('does not remind a WEEKLY habit before the day it starts', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2024-01-16T14:30:00Z')); // Tuesday
 
       const dailyReminder = makeReminder({
         id: 'r-daily',
         habitId: 'habit-daily',
         habitName: 'Diario',
         frequency: 'DAILY',
-        createdAt: utcDay('2024-01-16'), // any date works for DAILY
+        createdAt: utcDay('2024-01-16'),
       });
       const weeklyReminder = makeReminder({
         id: 'r-weekly',
         habitId: 'habit-weekly',
         habitName: 'Semanal',
         frequency: 'WEEKLY',
-        createdAt: weeklyCreatedAt,
+        createdAt: utcDay('2024-01-18'), // starts on Thursday
       });
 
       prisma.reminder.findMany.mockResolvedValue([dailyReminder, weeklyReminder] as never);
@@ -405,13 +428,27 @@ describe('NotificationSchedulerService', () => {
 
       await service.handleDueReminders();
 
-      // Only 1 notification — for the DAILY habit
       expect(firebaseService.sendToDevice).toHaveBeenCalledTimes(1);
       expect(firebaseService.sendToDevice).toHaveBeenCalledWith(
         'token-user',
         expect.objectContaining({ data: { habitId: 'habit-daily' } }),
       );
 
+      jest.useRealTimers();
+    });
+
+    it('stops reminding a WEEKLY habit once it was completed earlier in its week', async () => {
+      const createdAt = utcDay('2024-01-15'); // Monday
+      jest.useFakeTimers().setSystemTime(new Date('2024-01-18T14:30:00Z')); // Thursday
+
+      const reminder = makeReminder({ frequency: 'WEEKLY', createdAt });
+      prisma.reminder.findMany.mockResolvedValue([reminder] as never);
+      // The entry of the week (Monday) is completed.
+      prisma.habitEntry.findMany.mockResolvedValue([{ habitId: 'habit-1' }] as never);
+
+      await service.handleDueReminders();
+
+      expect(firebaseService.sendToDevice).not.toHaveBeenCalled();
       jest.useRealTimers();
     });
 

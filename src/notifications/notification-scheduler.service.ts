@@ -9,6 +9,7 @@ import {
   isHabitDueOnDate,
   localDayStart,
   normalizeDate,
+  spansPeriod,
 } from '../habits/frequency.utils';
 import { LocalSlot, dueLocalSlots, isValidTimeZone } from './timezone.utils';
 
@@ -149,10 +150,13 @@ export class NotificationSchedulerService {
       (r.timezone && slotsByTimeZone.get(r.timezone)?.get(r.timeMinutes)) ||
       this.localDayStart(now, r.utcOffsetMinutes ?? 0);
 
-    // A WEEKLY habit is only due on the same weekday it was created; a MONTHLY habit
-    // only on the same day-of-month; etc.
+    // A WEEKLY, MONTHLY or YEARLY habit is reminded every day of its period
+    // from the day it starts, until it is completed (checked below); a DAILY
+    // or ONCE habit every day from its start day.
     const frequencyDueReminders = dueReminders.filter((r) =>
-      isHabitDueOnDate(r.habit.frequency, r.habit.createdAt, todayFor(r)),
+      spansPeriod(r.habit.frequency)
+        ? todayFor(r) >= normalizeDate(r.habit.createdAt)
+        : isHabitDueOnDate(r.habit.frequency, r.habit.createdAt, todayFor(r)),
     );
 
     if (frequencyDueReminders.length === 0) {

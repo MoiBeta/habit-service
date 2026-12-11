@@ -16,11 +16,14 @@ import { SubTaskResponseDto } from './dto/subtask.response.dto';
 import {
   TaskFrequency,
   getOnceDisplayDay,
+  getPeriodEnd,
+  getPeriodVisibility,
   getSearchDateForFrequency,
   isHabitDueOnDate,
   localDayStart,
   normalizeDate,
   pickOnceEntry,
+  spansPeriod,
 } from './frequency.utils';
 import { offsetMinutesAt } from '../notifications/timezone.utils';
 
@@ -139,11 +142,16 @@ export class HabitsService {
 
     const isOnce = (habit: any) => habit.frequency === TaskFrequency.ONCE;
 
+    // Weekly, monthly and yearly habits are shown on every day of their
+    // period from the day they start: whether they are shown depends on their
+    // entry, checked below.
     const recurringDue = habits
       .filter(
         (habit) =>
           !isOnce(habit) &&
-          isHabitDueOnDate(habit.frequency, habit.createdAt, targetDate),
+          (spansPeriod(habit.frequency)
+            ? targetDate >= normalizeDate(habit.createdAt)
+            : isHabitDueOnDate(habit.frequency, habit.createdAt, targetDate)),
       )
       .map((habit) => ({
         habit,
@@ -189,6 +197,7 @@ export class HabitsService {
       const habitEntries = entriesByHabitId.get(habit.id) ?? [];
       let entry: any;
       let entryDate: Date;
+      let expired = false;
 
       if (isOnce(habit)) {
         const onceEntry = pickOnceEntry(habitEntries);
@@ -207,6 +216,18 @@ export class HabitsService {
         if (!searchDate) return [];
         entry = habitEntries[0];
         entryDate = searchDate;
+
+        if (spansPeriod(habit.frequency)) {
+          const visibility = getPeriodVisibility(
+            habit.frequency,
+            habit.createdAt,
+            targetDate,
+            currentDay,
+            entry,
+          );
+          if (visibility === 'hidden') return [];
+          expired = visibility === 'missed';
+        }
       }
 
       const entryForResponse = entry ?? {
@@ -223,7 +244,7 @@ export class HabitsService {
         })),
       };
 
-      return [this.mapHabitToResponse(habit, entryForResponse)];
+      return [this.mapHabitToResponse(habit, entryForResponse, expired)];
     });
   }
 
@@ -231,6 +252,7 @@ export class HabitsService {
     userId: string,
     habitId: string,
     date?: Date,
+    today?: Date,
   ): Promise<HabitResponseDto> {
     const targetDate = normalizeDate(date ?? new Date());
 
@@ -264,6 +286,8 @@ export class HabitsService {
       targetDate,
     );
 
+    this.assertPeriodOpen(habit, targetDate, today, existingEntry);
+
     let updatedEntry;
 
     if (existingEntry) {
@@ -274,6 +298,7 @@ export class HabitsService {
         data: {
           completed: nextCompleted,
           completedAt: nextCompleted ? new Date() : null,
+          completedOn: nextCompleted ? targetDate : null,
           ...(nextCompleted
             ? await this.onceCompletionDate(habit, existingEntry, targetDate)
             : {}),
@@ -286,12 +311,14 @@ export class HabitsService {
         update: {
           completed: true,
           completedAt: new Date(),
+          completedOn: targetDate,
         },
         create: {
           habitId,
           date: searchDate,
           completed: true,
           completedAt: new Date(),
+          completedOn: targetDate,
         },
         include: { subTasks: true },
       });
@@ -305,6 +332,7 @@ export class HabitsService {
     habitId: string,
     dto: { subtasks: Array<{ sourceSubTaskId: string; completed: boolean }> },
     date?: Date,
+    today?: Date,
   ): Promise<HabitResponseDto> {
     await this.validateOwnership(userId, habitId);
 
@@ -327,6 +355,8 @@ export class HabitsService {
 
     // Find or create the entry for this date
     let entry = await this.findCurrentEntry(this.prisma, habit, targetDate);
+
+    this.assertPeriodOpen(habit, targetDate, today, entry);
 
     if (!entry) {
       entry = await this.prisma.habitEntry.create({
@@ -391,6 +421,12 @@ export class HabitsService {
       data: {
         completed: allCompleted,
         completedAt: allCompleted ? new Date() : null,
+        // Completing it again on another day moves it to that day.
+        completedOn: allCompleted
+          ? entry.completed
+            ? (entry.completedOn ?? targetDate)
+            : targetDate
+          : null,
         ...(allCompleted
           ? await this.onceCompletionDate(habit, entry, targetDate)
           : {}),
@@ -478,6 +514,9 @@ export class HabitsService {
                 completedAt: allCompleted
                   ? (entry.completedAt ?? new Date())
                   : null,
+                completedOn: allCompleted
+                  ? (entry.completedOn ?? targetDate)
+                  : null,
               },
             });
           }
@@ -536,6 +575,29 @@ export class HabitsService {
     return this.prisma.habit.delete({
       where: { id: habitId },
     });
+  }
+
+  /**
+   * A weekly, monthly or yearly habit left undone when its period ended can
+   * no longer be completed (see getPeriodVisibility).
+   */
+  private assertPeriodOpen(
+    habit: { frequency: string; createdAt: Date },
+    targetDate: Date,
+    today: Date | undefined,
+    entry?: { completed: boolean } | null,
+  ) {
+    if (!spansPeriod(habit.frequency) || entry?.completed) return;
+    const periodEnd = getPeriodEnd(
+      habit.frequency,
+      habit.createdAt,
+      getSearchDateForFrequency(habit.frequency, habit.createdAt, targetDate),
+    );
+    if (periodEnd < normalizeDate(today ?? new Date())) {
+      throw new BadRequestException(
+        'This habit period has ended and can no longer be completed.',
+      );
+    }
   }
 
   /**
@@ -629,6 +691,7 @@ export class HabitsService {
   private mapHabitToResponse(
     habit: any,
     entry?: any,
+    expired = false,
   ): HabitResponseDto {
     const useEntrySubTasks = entry?.subTasks?.length > 0;
     const subtasksSource = this.sortSubTasks(
@@ -658,6 +721,7 @@ export class HabitsService {
         : [],
       completed: entry?.completed || false,
       completedAt: entry?.completedAt,
+      expired,
       templateId: habit.id,
       instanceId: entry?.id || '',
       taskFrequency: habit.frequency as TaskFrequency,

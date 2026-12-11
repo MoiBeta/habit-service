@@ -54,6 +54,7 @@ model HabitEntry {
   date        DateTime
   completed   Boolean  @default(false)
   completedAt DateTime?
+  completedOn DateTime? // local day it was completed on (UTC midnight)
 
   habitId     String
   habit       Habit    @relation(fields: [habitId], references: [id], onDelete: Cascade)

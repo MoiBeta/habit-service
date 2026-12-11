@@ -18,6 +18,9 @@ export class HabitResponseDto {
     subtasks?: SubTaskResponseDto[];
     completed!: boolean;
     completedAt?: Date;
+    // The period (week, month or year) ended without being completed: it can
+    // no longer be completed.
+    expired!: boolean;
     templateId!: string;
     instanceId!: string;
     taskFrequency!: TaskFrequency;
