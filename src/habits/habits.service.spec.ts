@@ -222,9 +222,10 @@ describe('HabitsService', () => {
       return { prisma, service: new HabitsService(prisma as any, {} as any) };
     }
 
-    it('a pending habit is shown every day of its week', async () => {
+    it('a pending habit is shown from its weekday to the end of the week', async () => {
       const { service } = setup([]);
-      for (const date of ['2026-12-06', '2026-12-11', '2026-12-12']) {
+      expect(await service.getHabits('user-1', day('2026-12-07'), day('2026-12-11'))).toEqual([]);
+      for (const date of ['2026-12-08', '2026-12-11', '2026-12-12']) {
         const tasks = await service.getHabits('user-1', day(date), day('2026-12-11'));
         expect(tasks.map((t) => [t.id, t.expired])).toEqual([['weekly-1', false]]);
         expect(tasks[0].startDate).toEqual(day('2026-12-08'));

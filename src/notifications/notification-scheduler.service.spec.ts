@@ -437,6 +437,22 @@ describe('NotificationSchedulerService', () => {
       jest.useRealTimers();
     });
 
+    it('does not remind a habit before its day in the period', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2024-01-14T14:30:00Z')); // Sunday the 14th
+
+      prisma.reminder.findMany.mockResolvedValue([
+        makeReminder({ id: 'r-w', habitId: 'h-w', frequency: 'WEEKLY', createdAt: utcDay('2024-01-03') }), // Wednesdays
+        makeReminder({ id: 'r-m', habitId: 'h-m', frequency: 'MONTHLY', createdAt: utcDay('2023-12-20') }),
+        makeReminder({ id: 'r-y', habitId: 'h-y', frequency: 'YEARLY', createdAt: utcDay('2023-03-01') }),
+      ] as never);
+
+      await service.handleDueReminders();
+
+      expect(prisma.habitEntry.findMany).not.toHaveBeenCalled();
+      expect(firebaseService.sendToDevice).not.toHaveBeenCalled();
+      jest.useRealTimers();
+    });
+
     it('stops reminding a WEEKLY habit once it was completed earlier in its week', async () => {
       const createdAt = utcDay('2024-01-15'); // Monday
       jest.useFakeTimers().setSystemTime(new Date('2024-01-18T14:30:00Z')); // Thursday

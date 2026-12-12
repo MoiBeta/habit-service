@@ -61,15 +61,31 @@ describe('frequency utils', () => {
     const createdAt = d('2026-12-01'); // Tuesday
     const today = d('2026-12-11'); // Friday, week Dec 6 - Dec 12
 
-    it('shows a pending weekly habit every day of its week', () => {
-      for (const day of ['2026-12-06', '2026-12-11', '2026-12-12']) {
+    it('shows a pending weekly habit from its weekday to the end of the week', () => {
+      for (const day of ['2026-12-08', '2026-12-11', '2026-12-12']) {
         expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d(day), today)).toBe('shown');
       }
+      for (const day of ['2026-12-06', '2026-12-07']) {
+        expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d(day), today)).toBe('hidden');
+      }
+    });
+
+    it('shows a pending monthly habit only from its day of the month', () => {
+      const monthly = d('2026-11-20');
+      expect(getPeriodVisibility(TaskFrequency.MONTHLY, monthly, d('2026-12-12'), today)).toBe('hidden');
+      expect(getPeriodVisibility(TaskFrequency.MONTHLY, monthly, d('2026-12-20'), today)).toBe('shown');
+      expect(getPeriodVisibility(TaskFrequency.MONTHLY, monthly, d('2026-12-31'), today)).toBe('shown');
+    });
+
+    it('shows a pending yearly habit only from its day of the year', () => {
+      const yearly = d('2025-12-20');
+      expect(getPeriodVisibility(TaskFrequency.YEARLY, yearly, d('2026-12-12'), today)).toBe('hidden');
+      expect(getPeriodVisibility(TaskFrequency.YEARLY, yearly, d('2026-12-20'), today)).toBe('shown');
     });
 
     it('hides it after the day it was completed', () => {
       const entry = { date: d('2026-12-08'), completed: true, completedOn: d('2026-12-10') };
-      expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-07'), today, entry)).toBe('shown');
+      expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-09'), today, entry)).toBe('shown');
       expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-10'), today, entry)).toBe('shown');
       expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-11'), today, entry)).toBe('hidden');
     });
