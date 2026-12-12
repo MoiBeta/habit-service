@@ -27,62 +27,62 @@ describe('frequency utils', () => {
     expect(isHabitDueOnDate(TaskFrequency.YEARLY, createdAt, d('2029-03-01'))).toBe(false);
   });
 
-  it('YEARLY period started on the habit day of the previous year until it comes again', () => {
+  it('YEARLY search date does not overflow when the target day is past the created month length', () => {
     const createdAt = d('2026-02-10');
     expect(
       getSearchDateForFrequency(TaskFrequency.YEARLY, createdAt, d('2027-01-31')).toISOString(),
-    ).toBe(d('2026-02-10').toISOString());
-    expect(
-      getSearchDateForFrequency(TaskFrequency.YEARLY, createdAt, d('2027-02-10')).toISOString(),
     ).toBe(d('2027-02-10').toISOString());
   });
 
-  it('WEEKLY period runs from the habit weekday to the day before the next one', () => {
-    const createdAt = d('2026-10-27'); // Tuesday
-    const start = getSearchDateForFrequency(TaskFrequency.WEEKLY, createdAt, d('2026-11-09')); // Monday
-    expect(start.toISOString()).toBe(d('2026-11-03').toISOString());
-    expect(getPeriodEnd(TaskFrequency.WEEKLY, createdAt, start).toISOString()).toBe(
-      d('2026-11-09').toISOString(),
+  it('WEEKLY periods are calendar weeks from Sunday to Saturday', () => {
+    const createdAt = d('2026-12-05'); // Saturday
+    // Monday Dec 7 belongs to the week Dec 6-12, not to the one of Dec 5.
+    expect(
+      getSearchDateForFrequency(TaskFrequency.WEEKLY, createdAt, d('2026-12-07')).toISOString(),
+    ).toBe(d('2026-12-12').toISOString());
+    expect(getPeriodEnd(TaskFrequency.WEEKLY, d('2026-12-07')).toISOString()).toBe(
+      d('2026-12-12').toISOString(),
+    );
+    expect(getPeriodEnd(TaskFrequency.WEEKLY, d('2026-12-05')).toISOString()).toBe(
+      d('2026-12-05').toISOString(),
     );
   });
 
-  it('MONTHLY period of a habit created on the 31st spans shorter months', () => {
-    const createdAt = d('2026-01-31');
-    const start = getSearchDateForFrequency(TaskFrequency.MONTHLY, createdAt, d('2026-03-15'));
-    expect(start.toISOString()).toBe(d('2026-02-28').toISOString());
-    expect(getPeriodEnd(TaskFrequency.MONTHLY, createdAt, start).toISOString()).toBe(
-      d('2026-03-30').toISOString(),
+  it('MONTHLY and YEARLY periods are calendar months and years', () => {
+    expect(getPeriodEnd(TaskFrequency.MONTHLY, d('2026-02-10')).toISOString()).toBe(
+      d('2026-02-28').toISOString(),
     );
-    expect(
-      getSearchDateForFrequency(TaskFrequency.MONTHLY, createdAt, d('2027-01-10')).toISOString(),
-    ).toBe(d('2026-12-31').toISOString());
+    expect(getPeriodEnd(TaskFrequency.YEARLY, d('2026-02-10')).toISOString()).toBe(
+      d('2026-12-31').toISOString(),
+    );
   });
 
   describe('getPeriodVisibility', () => {
     const createdAt = d('2026-12-01'); // Tuesday
-    const today = d('2026-12-11'); // Friday, period Dec 8 - Dec 14
+    const today = d('2026-12-11'); // Friday, week Dec 6 - Dec 12
 
-    it('shows a pending weekly habit every day of its period', () => {
-      for (const day of ['2026-12-08', '2026-12-11', '2026-12-14']) {
+    it('shows a pending weekly habit every day of its week', () => {
+      for (const day of ['2026-12-06', '2026-12-11', '2026-12-12']) {
         expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d(day), today)).toBe('shown');
       }
     });
 
     it('hides it after the day it was completed', () => {
       const entry = { date: d('2026-12-08'), completed: true, completedOn: d('2026-12-10') };
-      expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-09'), today, entry)).toBe('shown');
+      expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-07'), today, entry)).toBe('shown');
       expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-10'), today, entry)).toBe('shown');
       expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-11'), today, entry)).toBe('hidden');
     });
 
-    it('counts an entry completed without completedOn as completed on its first day', () => {
+    it('shows an entry completed without completedOn only on its own date', () => {
       const entry = { date: d('2026-12-08'), completed: true, completedOn: null };
+      expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-07'), today, entry)).toBe('hidden');
       expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-08'), today, entry)).toBe('shown');
       expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-09'), today, entry)).toBe('hidden');
     });
 
-    it('marks the days of a past period left undone as missed', () => {
-      expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-07'), today)).toBe('missed');
+    it('marks the days of a past week left undone as missed', () => {
+      expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-05'), today)).toBe('missed');
       expect(getPeriodVisibility(TaskFrequency.WEEKLY, createdAt, d('2026-12-01'), today)).toBe('missed');
     });
 

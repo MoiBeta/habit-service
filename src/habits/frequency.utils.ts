@@ -15,17 +15,16 @@ export enum TaskFrequency {
 
 /**
  * Given a habit's creation date and a target date (both UTC-normalized),
- * returns the canonical entry date for that frequency period: the day the
- * period containing targetDate starts.
+ * returns the canonical entry date for that frequency period.
  *
- * Periods start on the habit's day and last until the day before the next one,
- * so a weekly habit started on a Tuesday runs from Tuesday to Monday.
+ * Periods are calendar ones: weeks from Sunday to Saturday, months and years.
+ * The entry of a period is dated on the habit's day within it.
  *
  * - DAILY   → the target date itself
  * - ONCE    → the target date itself (the day it is being completed on)
- * - WEEKLY  → the latest weekday of createdAt on or before targetDate
- * - MONTHLY → the latest day-of-month of createdAt on or before targetDate
- * - YEARLY  → the latest day+month of createdAt on or before targetDate
+ * - WEEKLY  → the weekday of createdAt projected onto the week of targetDate
+ * - MONTHLY → the day-of-month of createdAt in the month of targetDate
+ * - YEARLY  → the day+month of createdAt in the year of targetDate
  */
 export function getSearchDateForFrequency(
   frequency: string,
@@ -34,11 +33,11 @@ export function getSearchDateForFrequency(
 ): Date {
   switch (frequency) {
     case TaskFrequency.WEEKLY:
-      return getWeekPeriodStart(habitCreatedAt, targetDate);
+      return getDateWithSameDayOfWeek(habitCreatedAt, targetDate);
     case TaskFrequency.MONTHLY:
-      return getMonthPeriodStart(habitCreatedAt, targetDate);
+      return getDateWithSameDayOfMonth(habitCreatedAt, targetDate);
     case TaskFrequency.YEARLY:
-      return getYearPeriodStart(habitCreatedAt, targetDate);
+      return getDateWithSameDayAndMonth(habitCreatedAt, targetDate);
     case TaskFrequency.DAILY:
     default:
       return normalizeDate(targetDate);
@@ -83,40 +82,25 @@ export function spansPeriod(frequency: string): boolean {
 }
 
 /**
- * Last day of the period that starts on `periodStart` (see
- * getSearchDateForFrequency): the day before the next period starts.
+ * Last day of the calendar period containing `targetDate`: the Saturday of its
+ * week, or the last day of its month or year.
  */
-export function getPeriodEnd(
-  frequency: string,
-  habitCreatedAt: Date,
-  periodStart: Date,
-): Date {
-  const start = normalizeDate(periodStart);
-  let next: Date;
+export function getPeriodEnd(frequency: string, targetDate: Date): Date {
+  const target = normalizeDate(targetDate);
+  const year = target.getUTCFullYear();
   switch (frequency) {
-    case TaskFrequency.WEEKLY:
-      next = new Date(start);
-      next.setUTCDate(next.getUTCDate() + 7);
-      break;
+    case TaskFrequency.WEEKLY: {
+      const end = new Date(target);
+      end.setUTCDate(end.getUTCDate() + 6 - target.getUTCDay());
+      return end;
+    }
     case TaskFrequency.MONTHLY:
-      next = utcDateClamped(
-        start.getUTCFullYear(),
-        start.getUTCMonth() + 1,
-        habitCreatedAt.getUTCDate(),
-      );
-      break;
+      return new Date(Date.UTC(year, target.getUTCMonth() + 1, 0));
     case TaskFrequency.YEARLY:
-      next = utcDateClamped(
-        start.getUTCFullYear() + 1,
-        habitCreatedAt.getUTCMonth(),
-        habitCreatedAt.getUTCDate(),
-      );
-      break;
+      return new Date(Date.UTC(year, 11, 31));
     default:
-      return start;
+      return target;
   }
-  next.setUTCDate(next.getUTCDate() - 1);
-  return next;
 }
 
 /**
@@ -125,7 +109,8 @@ export function getPeriodEnd(
  * period ended before `today` without being completed, otherwise shown.
  *
  * `entry` is the one of the period containing targetDate. Entries completed
- * before completedOn was stored count as completed on their period's first day.
+ * before completedOn was stored are shown only on their own date, the only day
+ * they could be completed on then.
  */
 export function getPeriodVisibility(
   frequency: string,
@@ -138,17 +123,17 @@ export function getPeriodVisibility(
   if (target < normalizeDate(habitCreatedAt)) return 'hidden';
 
   if (entry?.completed) {
-    const completedOn = normalizeDate(entry.completedOn ?? entry.date);
-    return target > completedOn ? 'hidden' : 'shown';
+    if (!entry.completedOn) {
+      return target.getTime() === normalizeDate(entry.date).getTime()
+        ? 'shown'
+        : 'hidden';
+    }
+    return target > normalizeDate(entry.completedOn) ? 'hidden' : 'shown';
   }
 
-  const periodStart = getSearchDateForFrequency(
-    frequency,
-    habitCreatedAt,
-    target,
-  );
-  const periodEnd = getPeriodEnd(frequency, habitCreatedAt, periodStart);
-  return periodEnd < normalizeDate(today) ? 'missed' : 'shown';
+  return getPeriodEnd(frequency, target) < normalizeDate(today)
+    ? 'missed'
+    : 'shown';
 }
 
 /**
@@ -214,42 +199,45 @@ function utcDateClamped(year: number, month: number, day: number): Date {
   );
 }
 
-/** The latest weekday of `habitCreatedAt` on or before `targetDate`. */
-function getWeekPeriodStart(habitCreatedAt: Date, targetDate: Date): Date {
-  const daysBack =
-    (targetDate.getUTCDay() - habitCreatedAt.getUTCDay() + 7) % 7;
+/**
+ * Projects the weekday of `habitCreatedAt` onto the week (Sunday to Saturday)
+ * that contains `targetDate`.
+ * E.g. habit created on Tuesday, targetDate is Friday → returns the Tuesday of that week.
+ */
+function getDateWithSameDayOfWeek(
+  habitCreatedAt: Date,
+  targetDate: Date,
+): Date {
+  const daysToAdd = habitCreatedAt.getUTCDay() - targetDate.getUTCDay();
   const result = normalizeDate(targetDate);
-  result.setUTCDate(result.getUTCDate() - daysBack);
+  result.setUTCDate(result.getUTCDate() + daysToAdd);
   return result;
 }
 
 /**
- * The latest day-of-month of `habitCreatedAt` on or before `targetDate`
- * (clamped to the last day of shorter months).
+ * Returns the same day-of-month as `habitCreatedAt` but in the month of `targetDate`.
  */
-function getMonthPeriodStart(habitCreatedAt: Date, targetDate: Date): Date {
-  const target = normalizeDate(targetDate);
-  const day = habitCreatedAt.getUTCDate();
-  const inMonth = utcDateClamped(
-    target.getUTCFullYear(),
-    target.getUTCMonth(),
-    day,
+function getDateWithSameDayOfMonth(
+  habitCreatedAt: Date,
+  targetDate: Date,
+): Date {
+  return utcDateClamped(
+    targetDate.getUTCFullYear(),
+    targetDate.getUTCMonth(),
+    habitCreatedAt.getUTCDate(),
   );
-  return inMonth <= target
-    ? inMonth
-    : utcDateClamped(target.getUTCFullYear(), target.getUTCMonth() - 1, day);
 }
 
 /**
- * The latest day+month of `habitCreatedAt` on or before `targetDate`
- * (Feb 29 falls on Feb 28 of non-leap years).
+ * Returns the same day+month as `habitCreatedAt` but in the year of `targetDate`.
  */
-function getYearPeriodStart(habitCreatedAt: Date, targetDate: Date): Date {
-  const target = normalizeDate(targetDate);
-  const month = habitCreatedAt.getUTCMonth();
-  const day = habitCreatedAt.getUTCDate();
-  const inYear = utcDateClamped(target.getUTCFullYear(), month, day);
-  return inYear <= target
-    ? inYear
-    : utcDateClamped(target.getUTCFullYear() - 1, month, day);
+function getDateWithSameDayAndMonth(
+  habitCreatedAt: Date,
+  targetDate: Date,
+): Date {
+  return utcDateClamped(
+    targetDate.getUTCFullYear(),
+    habitCreatedAt.getUTCMonth(),
+    habitCreatedAt.getUTCDate(),
+  );
 }

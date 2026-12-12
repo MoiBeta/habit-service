@@ -588,11 +588,7 @@ export class HabitsService {
     entry?: { completed: boolean } | null,
   ) {
     if (!spansPeriod(habit.frequency) || entry?.completed) return;
-    const periodEnd = getPeriodEnd(
-      habit.frequency,
-      habit.createdAt,
-      getSearchDateForFrequency(habit.frequency, habit.createdAt, targetDate),
-    );
+    const periodEnd = getPeriodEnd(habit.frequency, targetDate);
     if (periodEnd < normalizeDate(today ?? new Date())) {
       throw new BadRequestException(
         'This habit period has ended and can no longer be completed.',

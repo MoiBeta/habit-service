@@ -174,7 +174,8 @@ describe('HabitsService', () => {
 
   describe('WEEKLY habits', () => {
     const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
-    // Starts on Tuesday Dec 1: periods run from Tuesday to Monday.
+    // Starts on Tuesday Dec 1: the entry of each week (Sunday to Saturday) is
+    // dated on its Tuesday.
     const habit = {
       id: 'weekly-1',
       userId: 'user-1',
@@ -223,7 +224,7 @@ describe('HabitsService', () => {
 
     it('a pending habit is shown every day of its week', async () => {
       const { service } = setup([]);
-      for (const date of ['2026-12-08', '2026-12-11', '2026-12-14']) {
+      for (const date of ['2026-12-06', '2026-12-11', '2026-12-12']) {
         const tasks = await service.getHabits('user-1', day(date), day('2026-12-11'));
         expect(tasks.map((t) => [t.id, t.expired])).toEqual([['weekly-1', false]]);
         expect(tasks[0].startDate).toEqual(day('2026-12-08'));
@@ -253,6 +254,23 @@ describe('HabitsService', () => {
       const [task] = await service.getHabits('user-1', day('2026-12-05'), day('2026-12-11'));
       expect(task.expired).toBe(true);
       expect(task.completed).toBe(false);
+      expect(task.startDate).toEqual(day('2026-12-01'));
+    });
+
+    it("what was done this week does not show on last week's days", async () => {
+      const { service } = setup([
+        {
+          id: 'e1',
+          habitId: 'weekly-1',
+          date: day('2026-12-08'),
+          completed: true,
+          completedOn: day('2026-12-08'),
+          subTasks: [],
+        },
+      ]);
+      const [lastSaturday] = await service.getHabits('user-1', day('2026-12-05'), day('2026-12-11'));
+      expect(lastSaturday.completed).toBe(false);
+      expect(lastSaturday.expired).toBe(true);
     });
 
     it('an expired week can no longer be completed', async () => {
