@@ -10,6 +10,7 @@ import {
   ValidateNested,
   IsDateString,
   IsEnum,
+  IsBoolean,
 } from 'class-validator';
 import { CreateReminderDto } from './create-reminder.dto';
 import { CreateSubTaskDto } from './create-sub-task.dto';
@@ -52,6 +53,15 @@ export class CreateHabitDto {
   @IsOptional()
   @IsEnum(TaskFrequency)
   frequency?: TaskFrequency;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Solo para WEEKLY, MONTHLY y YEARLY. true: se muestra todos los días de su semana, mes o año hasta completarlo, y si el periodo termina sin completarlo queda vencido. false (por defecto): se muestra solo el día que le toca.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  showUntilCompleted?: boolean;
 
   @ApiPropertyOptional({
     type: () => [CreateSubTaskDto],

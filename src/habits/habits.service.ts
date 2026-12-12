@@ -68,6 +68,7 @@ export class HabitsService {
         description: dto.description,
         priority,
         frequency,
+        showUntilCompleted: dto.showUntilCompleted ?? false,
         userId,
         createdAt: creationDate,
         subTasks: dto.subTasks && dto.subTasks.length > 0
@@ -142,14 +143,14 @@ export class HabitsService {
 
     const isOnce = (habit: any) => habit.frequency === TaskFrequency.ONCE;
 
-    // Weekly, monthly and yearly habits are shown on every day of their
-    // period from the day they start: whether they are shown depends on their
-    // entry, checked below.
+    // Habits shown until completed appear on every day of their period from
+    // the day they start: whether they are shown depends on their entry,
+    // checked below. The rest only on the day they are due.
     const recurringDue = habits
       .filter(
         (habit) =>
           !isOnce(habit) &&
-          (spansPeriod(habit.frequency)
+          (spansPeriod(habit.frequency, habit.showUntilCompleted)
             ? targetDate >= normalizeDate(habit.createdAt)
             : isHabitDueOnDate(habit.frequency, habit.createdAt, targetDate)),
       )
@@ -217,7 +218,7 @@ export class HabitsService {
         entry = habitEntries[0];
         entryDate = searchDate;
 
-        if (spansPeriod(habit.frequency)) {
+        if (spansPeriod(habit.frequency, habit.showUntilCompleted)) {
           const visibility = getPeriodVisibility(
             habit.frequency,
             habit.createdAt,
@@ -467,6 +468,7 @@ export class HabitsService {
           description: dto.description,
           priority: dto.priority,
           frequency: dto.frequency,
+          showUntilCompleted: dto.showUntilCompleted,
           // The habit's start day (see createHabit).
           createdAt: newStartDate,
         },
@@ -578,16 +580,21 @@ export class HabitsService {
   }
 
   /**
-   * A weekly, monthly or yearly habit left undone when its period ended can
+   * A habit shown until completed and left undone when its period ended can
    * no longer be completed (see getPeriodVisibility).
    */
   private assertPeriodOpen(
-    habit: { frequency: string; createdAt: Date },
+    habit: { frequency: string; showUntilCompleted?: boolean | null },
     targetDate: Date,
     today: Date | undefined,
     entry?: { completed: boolean } | null,
   ) {
-    if (!spansPeriod(habit.frequency) || entry?.completed) return;
+    if (
+      !spansPeriod(habit.frequency, habit.showUntilCompleted) ||
+      entry?.completed
+    ) {
+      return;
+    }
     const periodEnd = getPeriodEnd(habit.frequency, targetDate);
     if (periodEnd < normalizeDate(today ?? new Date())) {
       throw new BadRequestException(
@@ -721,6 +728,7 @@ export class HabitsService {
       templateId: habit.id,
       instanceId: entry?.id || '',
       taskFrequency: habit.frequency as TaskFrequency,
+      showUntilCompleted: !!habit.showUntilCompleted,
       priority: habit.priority,
       reminder: this.mapReminder(habit.reminders),
     };

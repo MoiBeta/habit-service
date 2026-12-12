@@ -15,6 +15,9 @@ model Habit {
 
   priority    Int      @default(100)
   frequency   String   @default("DAILY")  // DAILY, WEEKLY, MONTHLY, YEARLY, ONCE
+  // WEEKLY/MONTHLY/YEARLY: shown every day of its period until completed,
+  // instead of only on the day it is due.
+  showUntilCompleted Boolean @default(false)
 
   userId      String   // 🔥 referencia lógica, no relación
 

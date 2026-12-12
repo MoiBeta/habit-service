@@ -172,22 +172,24 @@ describe('HabitsService', () => {
     });
   });
 
-  describe('WEEKLY habits', () => {
+  describe('WEEKLY habits shown until completed', () => {
     const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
     // Starts on Tuesday Dec 1: the entry of each week (Sunday to Saturday) is
     // dated on its Tuesday.
-    const habit = {
+    const weeklyHabit = {
       id: 'weekly-1',
       userId: 'user-1',
       name: 'Lavar el carro',
       frequency: 'WEEKLY',
+      showUntilCompleted: true,
       priority: 100,
       createdAt: day('2026-12-01'),
       subTasks: [],
       reminders: [],
     };
 
-    function setup(entries: any[]) {
+    function setup(entries: any[], overrides: Record<string, unknown> = {}) {
+      const habit = { ...weeklyHabit, ...overrides };
       const prisma = {
         habit: {
           findMany: jest.fn().mockResolvedValue([habit] as never),
@@ -222,10 +224,9 @@ describe('HabitsService', () => {
       return { prisma, service: new HabitsService(prisma as any, {} as any) };
     }
 
-    it('a pending habit is shown from its weekday to the end of the week', async () => {
+    it('a pending habit is shown every day of its week', async () => {
       const { service } = setup([]);
-      expect(await service.getHabits('user-1', day('2026-12-07'), day('2026-12-11'))).toEqual([]);
-      for (const date of ['2026-12-08', '2026-12-11', '2026-12-12']) {
+      for (const date of ['2026-12-06', '2026-12-11', '2026-12-12']) {
         const tasks = await service.getHabits('user-1', day(date), day('2026-12-11'));
         expect(tasks.map((t) => [t.id, t.expired])).toEqual([['weekly-1', false]]);
         expect(tasks[0].startDate).toEqual(day('2026-12-08'));
@@ -288,6 +289,34 @@ describe('HabitsService', () => {
       expect((prisma.habitEntry.upsert.mock.calls[0][0] as any).create).toEqual(
         expect.objectContaining({ date: day('2026-12-08'), completedOn: day('2026-12-10') }),
       );
+    });
+
+    describe('shown only on their weekday (routines)', () => {
+      const routine = { showUntilCompleted: false };
+
+      it('is shown only on its weekday, and only that day is due', async () => {
+        const { service } = setup([], routine);
+        const ids = async (date: string) =>
+          (await service.getHabits('user-1', day(date), day('2026-12-11'))).map((t) => t.id);
+
+        expect(await ids('2026-12-08')).toEqual(['weekly-1']);
+        expect(await ids('2026-12-07')).toEqual([]);
+        expect(await ids('2026-12-11')).toEqual([]);
+        expect(await ids('2026-12-12')).toEqual([]);
+      });
+
+      it('a past weekday left undone is not shown as expired', async () => {
+        const { service } = setup([], routine);
+        const [task] = await service.getHabits('user-1', day('2026-12-01'), day('2026-12-11'));
+        expect(task.expired).toBe(false);
+        expect(task.showUntilCompleted).toBe(false);
+      });
+
+      it('can still be completed on a past weekday', async () => {
+        const { service, prisma } = setup([], routine);
+        await service.toggleHabit('user-1', 'weekly-1', day('2026-12-01'), day('2026-12-11'));
+        expect(prisma.habitEntry.upsert).toHaveBeenCalled();
+      });
     });
   });
 });

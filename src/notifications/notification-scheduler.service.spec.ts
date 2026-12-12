@@ -25,6 +25,7 @@ function makeReminder(overrides: {
   utcOffsetMinutes?: number;
   timezone?: string | null;
   frequency?: string;
+  showUntilCompleted?: boolean;
   createdAt?: Date;
   userId?: string;
   habitName?: string;
@@ -36,6 +37,7 @@ function makeReminder(overrides: {
     utcOffsetMinutes = 0,
     timezone = null,
     frequency = 'DAILY',
+    showUntilCompleted = false,
     createdAt = new Date(), // same day → always due
     userId = 'user-1',
     habitName = 'Meditar',
@@ -53,6 +55,7 @@ function makeReminder(overrides: {
       name: habitName,
       userId,
       frequency,
+      showUntilCompleted,
       createdAt,
     },
   };
@@ -277,10 +280,10 @@ describe('NotificationSchedulerService', () => {
 
   describe('Frequency filtering', () => {
     /**
-     * A WEEKLY habit created on a Monday runs from Monday to Sunday: while it
-     * is pending it is reminded every day of that week, not only on Mondays.
+     * A WEEKLY habit shown until completed is reminded every day of its week
+     * (Sunday to Saturday) while it is pending, not only on its weekday.
      */
-    it('reminds a pending WEEKLY habit on the other days of its week', async () => {
+    it('reminds a pending WEEKLY habit shown until completed on the other days of its week', async () => {
       const createdAt = utcDay('2024-01-15'); // Monday
       jest
         .useFakeTimers()
@@ -288,6 +291,7 @@ describe('NotificationSchedulerService', () => {
 
       const reminder = makeReminder({
         frequency: 'WEEKLY',
+        showUntilCompleted: true,
         createdAt,
       });
       prisma.reminder.findMany.mockResolvedValue([reminder] as never);
@@ -351,14 +355,14 @@ describe('NotificationSchedulerService', () => {
     });
 
     /**
-     * A MONTHLY habit created on the 15th runs from the 15th to the 14th: while
-     * it is pending it is reminded every day of that period.
+     * A MONTHLY habit shown until completed is reminded every day of its month
+     * while it is pending.
      */
-    it('reminds a pending MONTHLY habit on the other days of its month', async () => {
+    it('reminds a pending MONTHLY habit shown until completed on the other days of its month', async () => {
       const createdAt = utcDay('2024-01-15'); // created on the 15th
       jest.useFakeTimers().setSystemTime(new Date('2024-02-16T08:00:00Z'));
 
-      const reminder = makeReminder({ frequency: 'MONTHLY', createdAt });
+      const reminder = makeReminder({ frequency: 'MONTHLY', showUntilCompleted: true, createdAt });
       prisma.reminder.findMany.mockResolvedValue([reminder] as never);
       prisma.habitEntry.findMany.mockResolvedValue([] as never);
       devicesService.getTokensByUserId.mockResolvedValue([
@@ -437,7 +441,7 @@ describe('NotificationSchedulerService', () => {
       jest.useRealTimers();
     });
 
-    it('does not remind a habit before its day in the period', async () => {
+    it('reminds routine habits only on their day', async () => {
       jest.useFakeTimers().setSystemTime(new Date('2024-01-14T14:30:00Z')); // Sunday the 14th
 
       prisma.reminder.findMany.mockResolvedValue([

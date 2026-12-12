@@ -70,14 +70,20 @@ export function isHabitDueOnDate(
 }
 
 /**
- * Frequencies whose task is shown every day of its period until it is
- * completed, and shown as missed on the days of a period that ended undone.
+ * Whether a habit is shown every day of its period (calendar week, month or
+ * year) until it is completed, and shown as missed on the days of a period
+ * that ended undone. Only weekly, monthly and yearly habits that ask for it;
+ * the rest are shown only on the day they are due (see isHabitDueOnDate).
  */
-export function spansPeriod(frequency: string): boolean {
+export function spansPeriod(
+  frequency: string,
+  showUntilCompleted?: boolean | null,
+): boolean {
   return (
-    frequency === TaskFrequency.WEEKLY ||
-    frequency === TaskFrequency.MONTHLY ||
-    frequency === TaskFrequency.YEARLY
+    !!showUntilCompleted &&
+    (frequency === TaskFrequency.WEEKLY ||
+      frequency === TaskFrequency.MONTHLY ||
+      frequency === TaskFrequency.YEARLY)
   );
 }
 
@@ -104,29 +110,10 @@ export function getPeriodEnd(frequency: string, targetDate: Date): Date {
 }
 
 /**
- * Whether a habit that spans a period (see spansPeriod) is due on
- * `targetDate`: from its day within the period (the date of the period's
- * entry) to the end of the period, and never before the habit starts. Whether
- * it was completed is checked apart.
- */
-export function isWithinPeriodWindow(
-  frequency: string,
-  habitCreatedAt: Date,
-  targetDate: Date,
-): boolean {
-  const target = normalizeDate(targetDate);
-  return (
-    target >= normalizeDate(habitCreatedAt) &&
-    target >=
-      getSearchDateForFrequency(frequency, habitCreatedAt, target)
-  );
-}
-
-/**
  * How a habit that spans a period (see spansPeriod) looks on `targetDate`:
- * hidden outside its window (see isWithinPeriodWindow) and after the day it
- * was completed, missed when its period ended before `today` without being
- * completed, otherwise shown.
+ * hidden before the habit starts and after the day it was completed, missed
+ * when its period ended before `today` without being completed, otherwise
+ * shown.
  *
  * `entry` is the one of the period containing targetDate. Entries completed
  * before completedOn was stored are shown only on their own date, the only day
@@ -140,9 +127,7 @@ export function getPeriodVisibility(
   entry?: { date: Date; completed: boolean; completedOn?: Date | null },
 ): 'hidden' | 'shown' | 'missed' {
   const target = normalizeDate(targetDate);
-  if (!isWithinPeriodWindow(frequency, habitCreatedAt, target)) {
-    return 'hidden';
-  }
+  if (target < normalizeDate(habitCreatedAt)) return 'hidden';
 
   if (entry?.completed) {
     if (!entry.completedOn) {

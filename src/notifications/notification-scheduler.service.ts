@@ -7,7 +7,6 @@ import {
   TaskFrequency,
   getSearchDateForFrequency,
   isHabitDueOnDate,
-  isWithinPeriodWindow,
   localDayStart,
   normalizeDate,
   spansPeriod,
@@ -151,12 +150,13 @@ export class NotificationSchedulerService {
       (r.timezone && slotsByTimeZone.get(r.timezone)?.get(r.timeMinutes)) ||
       this.localDayStart(now, r.utcOffsetMinutes ?? 0);
 
-    // A WEEKLY, MONTHLY or YEARLY habit is reminded every day from its day in
-    // the period to the end of the period, until it is completed (checked
-    // below); a DAILY or ONCE habit every day from its start day.
+    // A habit shown until completed is reminded every day of its period from
+    // the day it starts, until it is completed (checked below). The rest only
+    // on the day they are due: a WEEKLY habit on its weekday, a MONTHLY one on
+    // its day of the month, etc.
     const frequencyDueReminders = dueReminders.filter((r) =>
-      spansPeriod(r.habit.frequency)
-        ? isWithinPeriodWindow(r.habit.frequency, r.habit.createdAt, todayFor(r))
+      spansPeriod(r.habit.frequency, r.habit.showUntilCompleted)
+        ? todayFor(r) >= normalizeDate(r.habit.createdAt)
         : isHabitDueOnDate(r.habit.frequency, r.habit.createdAt, todayFor(r)),
     );
 

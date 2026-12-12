@@ -24,6 +24,8 @@ export class HabitResponseDto {
     templateId!: string;
     instanceId!: string;
     taskFrequency!: TaskFrequency;
+    // Shown every day of its period until completed (weekly/monthly/yearly).
+    showUntilCompleted!: boolean;
     priority!: number;
     reminder!: ReminderResponseDto | null; // null when there is no active reminder
 }
